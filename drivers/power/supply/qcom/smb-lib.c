@@ -1804,9 +1804,10 @@ int smblib_get_prop_input_suspend(struct smb_charger *chg,
 int smblib_get_prop_charging_enabled(struct smb_charger *chg,
 				  union power_supply_propval *val)
 {
-	val->intval
-		= !((get_client_vote(chg->usb_icl_votable, USER_VOTER) == 0)
-		 && get_client_vote(chg->dc_suspend_votable, USER_VOTER));
+	val->intval = !(is_client_vote_enabled(chg->usb_icl_votable,
+					      ASUS_CHARGING_ENABLED_VOTER)
+			&& is_client_vote_enabled(chg->dc_suspend_votable,
+					      ASUS_CHARGING_ENABLED_VOTER));
 	return 0;
 }
 /* Huaqin add for ZQL1650-189 by diganyun at 2018/02/01 end */
@@ -2146,23 +2147,25 @@ int smblib_set_prop_charging_enabled(struct smb_charger *chg,
 {
 	int rc;
 
-	/* vote 0mA when suspended */
-	rc = vote(chg->usb_icl_votable, USER_VOTER, !(bool)val->intval, 0);
+	/* Keep the ASUS charging switch independent from INPUT_SUSPEND. */
+	rc = vote(chg->usb_icl_votable, ASUS_CHARGING_ENABLED_VOTER,
+			!val->intval, 0);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't vote to %s USB rc=%d\n",
-			(bool)val->intval ? "suspend" : "resume", rc);
+			val->intval ? "resume" : "suspend", rc);
 		return rc;
 	}
 
-	rc = vote(chg->dc_suspend_votable, USER_VOTER, !(bool)val->intval, 0);
+	rc = vote(chg->dc_suspend_votable, ASUS_CHARGING_ENABLED_VOTER,
+			!val->intval, 0);
 	if (rc < 0) {
 		smblib_err(chg, "Couldn't vote to %s DC rc=%d\n",
-			(bool)val->intval ? "suspend" : "resume", rc);
+			val->intval ? "resume" : "suspend", rc);
 		return rc;
 	}
-	
+
 	power_supply_changed(chg->batt_psy);
-	return rc;
+	return 0;
 }
 /* Huaqin add for ZQL1650-189 by diganyun at 2018/02/01 end */
 #endif
