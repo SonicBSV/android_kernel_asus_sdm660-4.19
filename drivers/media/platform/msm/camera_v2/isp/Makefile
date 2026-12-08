@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 ccflags-y += -I $(srctree)/drivers/media/platform/msm/camera_v2
+ccflags-y += -I $(srctree)/drivers/media/platform/msm/camera_v2/isp
 ccflags-y += -I $(srctree)/drivers/media/platform/msm/camera_v2/sensor/io
 ccflags-y += -I $(srctree)/drivers/media/platform/msm/camera_v2/common/
 ifeq ($(CONFIG_MSM_ISP_V1),y)
