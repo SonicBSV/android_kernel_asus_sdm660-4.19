@@ -209,20 +209,19 @@
 			dpdm-supply = <&qusb_phy0>;
 
 /* Huaqin modify for ZQL1650-70 Identify Adapter ID by fangaijun at 2018/02/8 start */
-			qcom,thermal-mitigation
-					= <3000000 2500000 2000000 1500000
-						1000000 500000>;
+                        qcom,thermal-mitigation  = <2200000 2000000 1700000
+                                                    1400000 1000000 500000>;
 /* Huaqin modify for ZQL1650-70 Identify Adapter ID by fangaijun at 2018/02/8 end */
 			// Added by huqinmin remove Type-C for micro-usb 2018/1/31 begin
 			qcom,use-extcon;
 			// Added by huqinmin remove Type-C for micro-usb 2018/1/31 end
 /* Huaqin modify for ZQL1650 by fangaijun  at 2018/02/2 start */
 /* Huaqin modify for ZQL1650-70 optimize Adapter ID by fangaijun at 2018/02/9 start */
-			qcom,fcc-max-ua = <2000000>;
+			qcom,fcc-max-ua          = <2200000>;   /* 0.44C, в пределах ≤0.5C */
 /* Huaqin modify for ZQL1650-70 optimize Adapter ID by fangaijun at 2018/02/9 end */
-			qcom,fv-max-uv = <4350000>;
+			qcom,fv-max-uv           = <4350000>;   /* паспортное для этого профиля */
 /* Huaqin modify for ZQL1650-70 optimize Adapter ID by fangaijun at 2018/02/9 start */
-			qcom,usb-icl-ua = <2000000>;
+			qcom,usb-icl-ua          = <2000000>;   /* больше при 5 В не нужно */
 /* Huaqin modify for ZQL1650-70 optimize Adapter ID by fangaijun at 2018/02/9 end */
 			qcom,float-option = <1>;
 /* Huaqin modify for ZQL1650 by fangaijun  at 2018/02/2 end */
@@ -429,22 +428,24 @@
 			qcom,slope-limit-coeffs = <1 1 1 1>;
 /* Huaqin modify for ZQL1650-586 optimize low temperature discharging soc deviation by fangaijun  at 2018/03/22 end */
 /* Huaqin modify for ZQL1650 by fangaijun  at 2018/02/2 start */
-			qcom,fg-chg-term-current = <150>;
+                        /* Быстрее заканчиваем CV-хвост: в нём самые «медленные» проценты */
+                        qcom,fg-chg-term-current = <200>;       /* 0.04C, было 150 */
 			qcom,fg-sys-term-current = <(-200)>;
 			qcom,hold-soc-while-full;
 			qcom,linearize-soc;
 			qcom,fg-force-load-profile;
 /* Huaqin modify for ZQL1650 Realize HW Jeita by fangaijun  at 2018/02/6 start */
 			/* Huaqin modify for ZQL1820-HQ000002  Adjust JEITA according to customer require by gaochao at 2018/10/11 start */
-			//qcom,fg-jeita-thresholds = <0 1 59 60>;
-			qcom,fg-jeita-thresholds = <0 1 54 55>;
+                        /* JEITA: мягче, чем 0 1 54 55, но без перегрева */
+                        qcom,fg-jeita-thresholds = <0 5 45 50>;
 			/* Huaqin modify for ZQL1820-HQ000002  Adjust JEITA according to customer require by gaochao at 2018/10/11 end */
 			qcom,fg-jeita-hyst-temp = <3>;
 /* Huaqin modify for ZQL1650 Realize HW Jeita by fangaijun  at 2018/02/6 end */
 /* Huaqin modify for ZQL1650 by fangaijun  at 2018/02/2 end */
 /* Huaqin modify for ZQL1650 recharge SOC and voltage by fangaijun at 2018/02/2 start */
-			qcom,fg-recharge-voltage = <4150>;
-			qcom,fg-recharge-soc-thr = <98>;
+                        /* Меньше микроциклов */
+                        qcom,fg-recharge-voltage = <4200>;
+                        qcom,fg-recharge-soc-thr = <96>;
 			qcom,fg-auto-recharge-soc;
 /* Huaqin modify for ZQL1650 recharge SOC and voltage by fangaijun at 2018/02/2 end */
 //Huaqin added by tangqingyong at 20180226 for fg use external start

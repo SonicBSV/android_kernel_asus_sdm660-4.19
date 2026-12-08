@@ -389,33 +389,29 @@ static int bal_irq_move_node_cmp(void *priv,
  * jiffies snapshot (now) is passed in by the caller so it is read once
  * per balance run instead of once per IRQ.
  * -------------------------------------------------------------------------- */
-static bool update_irq_data(struct bal_irq *bi, unsigned long now, int *cpu)
+static int update_irq_data(struct bal_irq *bi, unsigned long now, int *cpu)
 {
 	struct irq_desc *desc = bi->desc;
-	unsigned int nr;
-
-	/* Fast cooldown check without holding any lock */
-	if (READ_ONCE(sb_cooldown_ms) &&
-	    time_before(now, READ_ONCE(bi->last_moved) +
-			     msecs_to_jiffies(READ_ONCE(sb_cooldown_ms))))
-		return false;
+	unsigned int nr, cd = READ_ONCE(sb_cooldown_ms);
 
 	raw_spin_lock_irq(&desc->lock);
 	*cpu = cpumask_first(desc->irq_common_data.affinity);
 	raw_spin_unlock_irq(&desc->lock);
-
 	if (*cpu >= nr_cpu_ids)
-		return false;
+		return 0;
 
 	nr = *per_cpu_ptr(desc->kstat_irqs, *cpu);
 	if (nr <= bi->old_nr) {
 		bi->old_nr = nr;
-		return false;
+		return 0;
 	}
-
 	bi->delta_nr = nr - bi->old_nr;
 	bi->old_nr   = nr;
-	return true;
+
+	if (cd && time_before(now, READ_ONCE(bi->last_moved) +
+				   msecs_to_jiffies(cd)))
+		return 2;
+	return 1;
 }
 
 /* --------------------------------------------------------------------------
@@ -429,9 +425,8 @@ static void update_ema_for_cpu(int cpu)
 	if (!bd->ema_intrs)
 		bd->ema_intrs = x;
 	else
-		bd->ema_intrs = bd->ema_intrs
-			      - (bd->ema_intrs >> EMA_SHIFT)
-			      + (x >> EMA_SHIFT);
+		bd->ema_intrs = (bd->ema_intrs * ((1U << EMA_SHIFT) - 1) + x)
+				>> EMA_SHIFT;
 }
 
 /* --------------------------------------------------------------------------
@@ -470,6 +465,9 @@ static int move_irq_to_cpu(struct bal_irq *bi, int cpu)
 {
 	struct irq_desc *desc = bi->desc;
 	int prev_cpu, ret;
+
+	if (cpu_isolated(cpu))
+		return -EBUSY;
 
 	raw_spin_lock_irq(&desc->lock);
 	prev_cpu = cpumask_first(desc->irq_common_data.affinity);
@@ -568,6 +566,7 @@ static unsigned int balance_irqs(void)
 	rcu_read_lock();
 
 	cpumask_andnot(&cpus, cpu_active_mask, &cpu_exclude_mask);
+	cpumask_andnot(&cpus, &cpus, cpu_isolated_mask);
 	if (unlikely(cpumask_weight(&cpus) <= 1))
 		goto unlock_normal;
 
@@ -589,9 +588,12 @@ static unsigned int balance_irqs(void)
 	 * so recently-migrated IRQs are skipped with no lock overhead.
 	 */
 	list_for_each_entry_rcu(bi, &bal_irq_list, node) {
-		if (!update_irq_data(bi, now, &cpu))
-			continue;
+		int st = update_irq_data(bi, now, &cpu);
 
+		if (!st)
+			continue;
+		if (!cpumask_test_cpu(cpu, &cpus))
+			continue;
 		if (READ_ONCE(sb_per_irq_min) &&
 		    bi->delta_nr < READ_ONCE(sb_per_irq_min))
 			continue;
@@ -599,6 +601,9 @@ static unsigned int balance_irqs(void)
 		bd = per_cpu_ptr(&balance_data, cpu);
 		bd->intrs += bi->delta_nr;
 
+		/* в cooldown: нагрузка учтена, но не переносим */
+		if (st == 2)
+			continue;
 		if (!__irq_can_set_affinity(bi->desc))
 			continue;
 		if (irq_is_blacklisted(bi->desc))
@@ -609,7 +614,6 @@ static unsigned int balance_irqs(void)
 			bi->prev_cpu = cpu;
 			continue;
 		}
-
 		list_add_tail(&bi->move_node, &bd->movable_irqs);
 	}
 

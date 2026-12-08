@@ -84,6 +84,8 @@
 			qcom,lut-patterns = <0 10 20 30 40 50 60 70 80 90 100
 			90 80 70 60 50 40 30 20 10 0>;
 
+                        qcom,pwm-sleep-config = <1>;
+
 			lpg1 {
 				qcom,lpg-chan-id = <1>;
 				qcom,ramp-step-ms = <100>;
@@ -135,19 +137,22 @@
 				label = "red";
 				pwms = <&pm660l_lpg 2 1000000>;
 				led-sources = <0>;
-				linux,default-trigger = "timer";
+				linux,default-trigger = "none";
+                                default-state = "off";
 			};
 			green {
 				label = "green";
 				pwms = <&pm660l_lpg 1 1000000>;
 				led-sources = <1>;
-				linux,default-trigger = "timer";
+				linux,default-trigger = "none";
+                                default-state = "off";
 			};
 			blue {
 				label = "blue";
 				pwms = <&pm660l_lpg 0 1000000>;
 				led-sources = <2>;
-				linux,default-trigger = "timer";
+				linux,default-trigger = "none";
+                                default-state = "off";
 			};
 		};
 
@@ -163,10 +168,6 @@
 			qcom,pmic-revid = <&pm660l_revid>;
 			qcom,auto-calibration;
 			qcom,sync-dly = <800>;
-			
-			/* ФИКС: Явно указываем поддерживаемые физические каналы подсветки
-			 * для ухода от предупреждения WLED sink config=f0 -> b0 */
-			qcom,enabled-strings = <0 1 3>;
 			status = "ok";
 		};
 
