@@ -1557,6 +1557,7 @@ static int32_t nvt_ts_probe(struct i2c_client *client, const struct i2c_device_i
 		return -ENOMEM;
 	}
 
+	ts->irq_wake_enabled = false;
 	ts->client = client;
 	i2c_set_clientdata(client, ts);
 
@@ -1854,6 +1855,11 @@ static int32_t nvt_ts_remove(struct i2c_client *client)
 
 	NVT_LOG("Removing driver...\n");
 
+	if (ts->irq_wake_enabled) {
+		if (disable_irq_wake(client->irq))
+			NVT_ERR("disable_irq_wake failed during remove\n");
+		ts->irq_wake_enabled = false;
+	}
 	free_irq(client->irq, ts);
 //Huaqin add for VSN/VSP by xudongfang at 2018/9/5 start
 	nvt_lcm_bias_power_deinit(ts);
@@ -1921,7 +1927,12 @@ else {
 	CTP_I2C_WRITE(ts->client, I2C_FW_Address, buf, 2);
 #endif
 
-	enable_irq_wake(ts->client->irq);
+	if (!ts->irq_wake_enabled) {
+		if (!enable_irq_wake(ts->client->irq))
+			ts->irq_wake_enabled = true;
+		else
+			NVT_ERR("enable_irq_wake failed\n");
+	}
 
 	NVT_LOG("Enabled touch wakeup gesture\n");
 }
@@ -1990,6 +2001,13 @@ static int32_t nvt_ts_resume(struct device *dev)
 	mutex_lock(&ts->lock);
 
 	NVT_LOG("start\n");
+
+	if (ts->irq_wake_enabled) {
+		if (disable_irq_wake(ts->client->irq))
+			NVT_ERR("disable_irq_wake failed during resume\n");
+		else
+			ts->irq_wake_enabled = false;
+	}
 
 	// please make sure display reset(RESX) sequence and mipi dsi cmds sent before this
 #if NVT_TOUCH_SUPPORT_HW_RST

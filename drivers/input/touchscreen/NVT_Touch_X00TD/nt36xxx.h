@@ -155,6 +155,7 @@ struct nvt_ts_data {
 	uint32_t int_trigger_type;
 	int32_t irq_gpio;
 	uint32_t irq_flags;
+	bool irq_wake_enabled;
 	int32_t reset_gpio;
 	uint32_t reset_flags;
 	struct mutex lock;

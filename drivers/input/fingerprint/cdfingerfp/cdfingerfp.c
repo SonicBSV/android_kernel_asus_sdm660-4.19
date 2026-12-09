@@ -102,7 +102,6 @@ struct cdfinger_key_map {
 
 static int isInKeyMode; // key mode
 static int screen_status = 1; // screen on
-static int isInit;
 
 static u8 cdfinger_debug = 0x01;
 static int enable_debug = 0;
@@ -134,6 +133,8 @@ struct cdfingerfp_data {
 #endif
 	struct fasync_struct *async_queue;
 	struct wakeup_source *cdfinger_lock;
+	bool irq_requested;
+	bool irq_wake_enabled;
 
 	struct notifier_block notifier;
 	struct mutex buf_lock;
@@ -233,13 +234,19 @@ static int cdfinger_free_gpio(struct cdfingerfp_data *cdfinger)
 
 	CDFINGER_DBG("enter\n");
 
-	if (gpio_is_valid(cdfinger->irq_num)) {
-		gpio_free(cdfinger->irq_num);
-		if (isInit == 1) {
-		    free_irq(gpio_to_irq(cdfinger->irq_num), (void *)cdfinger);
-		    isInit = 0;
+	if (cdfinger->irq_requested) {
+		int irq = gpio_to_irq(cdfinger->irq_num);
+
+		if (cdfinger->irq_wake_enabled) {
+			disable_irq_wake(irq);
+			cdfinger->irq_wake_enabled = false;
 		}
+		free_irq(irq, cdfinger);
+		cdfinger->irq_requested = false;
 	}
+
+	if (gpio_is_valid(cdfinger->irq_num))
+		gpio_free(cdfinger->irq_num);
 
 	if (gpio_is_valid(cdfinger->reset_num)) {
 		gpio_free(cdfinger->reset_num);
@@ -354,21 +361,36 @@ static irqreturn_t cdfinger_eint_handler(int irq, void *dev_id)
 
 static int cdfinger_init_irq(struct cdfingerfp_data *pdata)
 {
-	int error = 0;
+	int irq;
+	int error;
 
 	CDFINGER_DBG("enter\n");
 
-	if (isInit == 1)
+	if (pdata->irq_requested)
 		return 0;
 
-	error = request_irq(gpio_to_irq(pdata->irq_num), cdfinger_eint_handler, IRQF_TRIGGER_RISING, "cdfinger_eint", NULL);
+	irq = gpio_to_irq(pdata->irq_num);
+	if (irq < 0)
+		return irq;
+
+	error = request_irq(irq, cdfinger_eint_handler, IRQF_TRIGGER_RISING,
+			    "cdfinger_eint", pdata);
 	if (error < 0) {
-		CDFINGER_ERR("irq init err\n");
+		CDFINGER_ERR("irq init err %d\n", error);
 		return error;
 	}
-	enable_irq_wake(gpio_to_irq(pdata->irq_num));
-	isInit = 1;
-	return error;
+	pdata->irq_requested = true;
+
+	error = enable_irq_wake(irq);
+	if (error < 0) {
+		free_irq(irq, pdata);
+		pdata->irq_requested = false;
+		CDFINGER_ERR("irq wake enable err %d\n", error);
+		return error;
+	}
+	pdata->irq_wake_enabled = true;
+
+	return 0;
 }
 
 static void cdfinger_wake_lock(struct cdfingerfp_data *pdata, int arg)
