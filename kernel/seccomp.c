@@ -28,6 +28,11 @@
 #include <linux/syscalls.h>
 #include <linux/sysctl.h>
 
+#ifdef CONFIG_KSU
+/* KernelSU's legacy 4.19 bridge permits only its manager's fd-install call. */
+extern bool ksu_seccomp_allow_install(const struct seccomp_data *sd);
+#endif
+
 /* Not exposed in headers: strictly internal use only. */
 #define SECCOMP_MODE_DEAD	(SECCOMP_MODE_FILTER + 1)
 
@@ -800,6 +805,16 @@ int __secure_computing(const struct seccomp_data *sd)
 		__secure_computing_strict(this_syscall);  /* may call do_exit */
 		return 0;
 	case SECCOMP_MODE_FILTER:
+#ifdef CONFIG_KSU
+		/*
+		 * Legacy Android 4.19 has no seccomp action cache for KernelSU to
+		 * update. Permit only the signed Manager's magic reboot handshake
+		 * so KernelSU can install its driver fd; all other syscalls still
+		 * pass through the installed seccomp filters unchanged.
+		 */
+		if (sd && ksu_seccomp_allow_install(sd))
+			return 0;
+#endif
 		return __seccomp_filter(this_syscall, sd, false);
 	/* Surviving SECCOMP_RET_KILL_* must be proactively impossible. */
 	case SECCOMP_MODE_DEAD:

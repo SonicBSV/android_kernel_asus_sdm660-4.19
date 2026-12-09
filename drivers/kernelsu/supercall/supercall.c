@@ -11,8 +11,10 @@
 #include <linux/task_work.h>
 #include <linux/uaccess.h>
 #include <linux/version.h>
+#include <asm/unistd.h>
 
 #include "uapi/supercall.h"
+#include "manager/manager_identity.h"
 #include "supercall/internal.h"
 #include "arch.h"
 #include "util.h"
@@ -31,6 +33,19 @@
 #else
 #define KSU_MANAGER_DRIVER_FD_FLAGS 0
 #endif
+
+/*
+ * Linux 4.19 has no seccomp action cache to mark reboot as allowed for the
+ * manager. Let only the authenticated KernelSU Manager issue the exact
+ * magic syscall used to obtain a driver fd; every other reboot call remains
+ * subject to the app's seccomp filter.
+ */
+bool ksu_seccomp_allow_install(const struct seccomp_data *sd)
+{
+    return sd && sd->nr == __NR_reboot && is_manager() &&
+           sd->args[0] == KSU_INSTALL_MAGIC1 && sd->args[1] == KSU_INSTALL_MAGIC2 &&
+           sd->args[2] == 0 && sd->args[3] != 0;
+}
 
 struct ksu_driver_context {
     unsigned long permissions;
