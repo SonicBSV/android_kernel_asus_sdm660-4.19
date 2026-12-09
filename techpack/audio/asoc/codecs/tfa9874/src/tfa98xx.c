@@ -3411,10 +3411,14 @@ static int __init tfa98xx_i2c_init(void)
 				NULL); /* Object constructor */
 	if (!tfa98xx_cache) {
 		pr_err("tfa98xx can't create memory pool\n");
-		ret = -ENOMEM;
+		return -ENOMEM;
 	}
 
 	ret = i2c_add_driver(&tfa98xx_i2c_driver);
+	if (ret) {
+		kmem_cache_destroy(tfa98xx_cache);
+		tfa98xx_cache = NULL;
+	}
 
 	return ret;
 }

@@ -21,6 +21,10 @@
 			<0x0001001b 0x0102001a 0x0 0x0>;
 };
 
+&pm660_charger {
+	qcom,usb-icl-ua = <2500000>;
+};
+
 &mdss_mdp {
 	qcom,mdss-pref-prim-intf = "dsi";
 };

@@ -3192,6 +3192,20 @@ static struct device_node *mdss_dsi_pref_prim_panel(
  */
 #ifdef CONFIG_MACH_ASUS_X00TD
 int nvt_tp_check;
+
+/* Keep the NVT firmware/module choice in sync with the selected panel. */
+static void mdss_dsi_update_nvt_tp_check(struct device_node *panel_node)
+{
+	if (!panel_node)
+		return;
+
+	if (!strcmp(panel_node->name,
+			"qcom,mdss_dsi_nt36672_1080p_video"))
+		nvt_tp_check = 0;
+	else if (!strcmp(panel_node->name,
+			"qcom,mdss_dsi_nt36672_1080p_video_txd"))
+		nvt_tp_check = 1;
+}
 #endif
 static struct device_node *mdss_dsi_find_panel_of_node(
 		struct platform_device *pdev, char *panel_cfg)
@@ -3259,13 +3273,6 @@ static struct device_node *mdss_dsi_find_panel_of_node(
 		}
 		pr_info("%s: cmdline:%s panel_name:%s\n",
 			__func__, panel_cfg, panel_name);
-#ifdef CONFIG_MACH_ASUS_X00TD
-		if (!strcmp(panel_name, "qcom,mdss_dsi_nt36672_1080p_video"))
-			nvt_tp_check = 0;
-		else if (!strcmp(panel_name,
-				"qcom,mdss_dsi_nt36672_1080p_video_txd"))
-			nvt_tp_check = 1;
-#endif
 		if (!strcmp(panel_name, NONE_PANEL))
 			goto exit;
 
@@ -3277,6 +3284,9 @@ static struct device_node *mdss_dsi_find_panel_of_node(
 			return NULL;
 		}
 		dsi_pan_node = of_find_node_by_name(mdss_node, panel_name);
+#ifdef CONFIG_MACH_ASUS_X00TD
+		mdss_dsi_update_nvt_tp_check(dsi_pan_node);
+#endif
 		if (!dsi_pan_node) {
 			pr_err("%s: invalid pan node \"%s\"\n",
 			       __func__, panel_name);
@@ -3306,8 +3316,12 @@ static struct device_node *mdss_dsi_find_panel_of_node(
 		return dsi_pan_node;
 	}
 end:
-	if (strcmp(panel_name, NONE_PANEL))
+	if (strcmp(panel_name, NONE_PANEL)) {
 		dsi_pan_node = mdss_dsi_pref_prim_panel(pdev);
+#ifdef CONFIG_MACH_ASUS_X00TD
+		mdss_dsi_update_nvt_tp_check(dsi_pan_node);
+#endif
+	}
 exit:
 	return dsi_pan_node;
 }

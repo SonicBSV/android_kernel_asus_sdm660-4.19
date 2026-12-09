@@ -213,12 +213,10 @@
 	};
 };
 /* Huaqin modify for ZQL1650-141 by chenyijun5 at 2018/02/01 end */
-/* Huaqin modify for ZQL1650-70 Identify Adapter ID by fangaijun at 2018/02/8 start */
+/* X00TD uses the PMIC's USB mode and extcon path. */
 &pm660_charger {
-       ADC_SW_EN-gpios59 = <&tlmm 71 0x0>;
-       ADCPWREN_PMI_GP1-gpios34 = <&tlmm 3 0x0>;
+	qcom,usb-icl-ua = <2500000>;
 };
-/* Huaqin modify for ZQL1650-70 Identify Adapter ID by fangaijun at 2018/02/8 end */
 
 /* ========================================================================= */
 /* СТАБИЛИЗАЦИЯ И ОПТИМИЗАЦИЯ ASUS X00TD (SDM636) */
