@@ -1704,10 +1704,32 @@ static inline bool may_mandlock(void)
  * unixes. Our API is identical to OSF/1 to avoid making a mess of AMD
  */
 
+int path_umount(struct path *path, int flags)
+{
+	struct mount *mnt = real_mount(path->mnt);
+	int retval;
+
+	if (flags & ~(MNT_FORCE | MNT_DETACH | MNT_EXPIRE | UMOUNT_NOFOLLOW))
+		retval = -EINVAL;
+	else if (!may_mount())
+		retval = -EPERM;
+	else if (path->dentry != path->mnt->mnt_root || !check_mnt(mnt) ||
+		 (mnt->mnt.mnt_flags & MNT_LOCKED))
+		retval = -EINVAL;
+	else if ((flags & MNT_FORCE) && !capable(CAP_SYS_ADMIN))
+		retval = -EPERM;
+	else
+		retval = do_umount(mnt, flags);
+
+	/* Preserve mnt_expiry_mark semantics, matching the syscall path. */
+	dput(path->dentry);
+	mntput_no_expire(mnt);
+	return retval;
+}
+
 int ksys_umount(char __user *name, int flags)
 {
 	struct path path;
-	struct mount *mnt;
 	int retval;
 	int lookup_flags = 0;
 
@@ -1722,27 +1744,8 @@ int ksys_umount(char __user *name, int flags)
 
 	retval = user_path_mountpoint_at(AT_FDCWD, name, lookup_flags, &path);
 	if (retval)
-		goto out;
-	mnt = real_mount(path.mnt);
-	retval = -EINVAL;
-	if (path.dentry != path.mnt->mnt_root)
-		goto dput_and_out;
-	if (!check_mnt(mnt))
-		goto dput_and_out;
-	if (mnt->mnt.mnt_flags & MNT_LOCKED) /* Check optimistically */
-		goto dput_and_out;
-	retval = -EPERM;
-	if (flags & MNT_FORCE && !capable(CAP_SYS_ADMIN))
-		goto dput_and_out;
-
-	retval = do_umount(mnt, flags);
-dput_and_out:
-	/* we mustn't call path_put() as that would clear mnt_expiry_mark */
-	dput(path.dentry);
-	mntput_no_expire(mnt);
-
-out:
-	return retval;
+		return retval;
+	return path_umount(&path, flags);
 }
 
 SYSCALL_DEFINE2(umount, char __user *, name, int, flags)
@@ -2980,6 +2983,69 @@ long do_mount(const char *dev_name, const char __user *dir_name,
 				      dev_name, data_page);
 dput_out:
 	path_put(&path);
+	return retval;
+}
+
+
+/* Kernel-path variant of do_mount(), backported for in-kernel callers. */
+int path_mount(const char *dev_name, struct path *path,
+	       const char *type_page, unsigned long flags, void *data_page)
+{
+	unsigned int mnt_flags = 0, sb_flags;
+	int retval;
+
+	if ((flags & MS_MGC_MSK) == MS_MGC_VAL)
+		flags &= ~MS_MGC_MSK;
+	if (data_page)
+		((char *)data_page)[PAGE_SIZE - 1] = 0;
+	if (flags & MS_NOUSER)
+		return -EINVAL;
+
+	retval = security_sb_mount(dev_name, path, type_page, flags, data_page);
+	if (retval)
+		return retval;
+	if (!may_mount())
+		return -EPERM;
+	if ((flags & SB_MANDLOCK) && !may_mandlock())
+		return -EPERM;
+
+	if (!(flags & MS_NOATIME))
+		mnt_flags |= MNT_RELATIME;
+	if (flags & MS_NOSUID)
+		mnt_flags |= MNT_NOSUID;
+	if (flags & MS_NODEV)
+		mnt_flags |= MNT_NODEV;
+	if (flags & MS_NOEXEC)
+		mnt_flags |= MNT_NOEXEC;
+	if (flags & MS_NOATIME)
+		mnt_flags |= MNT_NOATIME;
+	if (flags & MS_NODIRATIME)
+		mnt_flags |= MNT_NODIRATIME;
+	if (flags & MS_STRICTATIME)
+		mnt_flags &= ~(MNT_RELATIME | MNT_NOATIME);
+	if (flags & MS_RDONLY)
+		mnt_flags |= MNT_READONLY;
+	if ((flags & MS_REMOUNT) &&
+	    !(flags & (MS_NOATIME | MS_NODIRATIME | MS_RELATIME | MS_STRICTATIME))) {
+		mnt_flags &= ~MNT_ATIME_MASK;
+		mnt_flags |= path->mnt->mnt_flags & MNT_ATIME_MASK;
+	}
+
+	sb_flags = flags & (SB_RDONLY | SB_SYNCHRONOUS | SB_MANDLOCK | SB_DIRSYNC |
+			    SB_SILENT | SB_POSIXACL | SB_LAZYTIME | SB_I_VERSION);
+
+	if ((flags & (MS_REMOUNT | MS_BIND)) == (MS_REMOUNT | MS_BIND))
+		retval = do_reconfigure_mnt(path, mnt_flags);
+	else if (flags & MS_REMOUNT)
+		retval = do_remount(path, flags, sb_flags, mnt_flags, data_page);
+	else if (flags & MS_BIND)
+		retval = do_loopback(path, dev_name, flags & MS_REC);
+	else if (flags & (MS_SHARED | MS_PRIVATE | MS_SLAVE | MS_UNBINDABLE))
+		retval = do_change_type(path, flags);
+	else if (flags & MS_MOVE)
+		retval = do_move_mount(path, dev_name);
+	else
+		retval = do_new_mount(path, type_page, sb_flags, mnt_flags, dev_name, data_page);
 	return retval;
 }
 
