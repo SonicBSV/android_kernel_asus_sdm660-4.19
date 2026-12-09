@@ -531,17 +531,22 @@ static int cdfinger_probe(struct platform_device *pdev)
 	CDFINGER_DBG("enter\n");
 
 	cdfingerdev = kzalloc(sizeof(struct cdfingerfp_data), GFP_KERNEL);
+	if (!cdfingerdev)
+		return -ENOMEM;
+
 	cdfingerdev->cdfinger_dev = pdev;
 
 	status = cdfinger_parse_dts(&cdfingerdev->cdfinger_dev->dev, cdfingerdev);
 	if (status) {
 		CDFINGER_ERR("cdfinger parse err %d\n", status);
+		kfree(cdfingerdev);
 		return status;
 	}
 
 	status = misc_register(&st_cdfinger_dev);
 	if (status) {
 		CDFINGER_ERR("cdfinger misc register err%d\n", status);
+		kfree(cdfingerdev);
 		return status;
 	}
 
@@ -551,12 +556,14 @@ static int cdfinger_probe(struct platform_device *pdev)
 	cdfingerdev->cdfinger_lock = wakeup_source_register(NULL, "cdfinger_wl");
 	if (!cdfingerdev->cdfinger_lock) {
 		CDFINGER_ERR("create wake lock fail!\n");
+		status = -ENOMEM;
 		goto unregister_dev2;
 	}
 
 	cdfingerdev->cdfinger_input = input_allocate_device();
 	if (!cdfingerdev->cdfinger_input) {
 		CDFINGER_ERR("create cdfinger_input failed!\n");
+		status = -ENOMEM;
 		goto unregister_dev;
 	}
 
@@ -564,7 +571,8 @@ static int cdfinger_probe(struct platform_device *pdev)
 		input_set_capability(cdfingerdev->cdfinger_input, maps[i].type, maps[i].code);
 
 	cdfingerdev->cdfinger_input->name = INPUT_DEVICE_NAME;
-	if (input_register_device(cdfingerdev->cdfinger_input)) {
+	status = input_register_device(cdfingerdev->cdfinger_input);
+	if (status) {
 		input_free_device(cdfingerdev->cdfinger_input);
 		cdfingerdev->cdfinger_input = NULL;
 		goto unregister_dev;

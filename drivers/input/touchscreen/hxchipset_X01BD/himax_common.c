@@ -2441,6 +2441,7 @@ int himax_chip_common_init(void)
 {
 
 	int i = 0, ret = 0, err = 0;
+	bool input_registered = false;
 	struct himax_ts_data *ts = private_ts;
 	struct himax_i2c_platform_data *pdata;
 //Huaqin add for ESD test bu xudongfang at 2018/11/05 start
@@ -2468,7 +2469,9 @@ int himax_chip_common_init(void)
 		goto err_alloc_touch_data_failed;
 	}
 
-	if (himax_parse_dt(ts, pdata) < 0) {
+	ret = himax_parse_dt(ts, pdata);
+	if (ret < 0) {
+		err = ret;
 		I(" pdata is NULL for DT\n");
 		goto err_alloc_dt_pdata_failed;
 	}
@@ -2478,8 +2481,9 @@ int himax_chip_common_init(void)
 #endif
 /* Huaqin modify for power time long by zhangxiude at 2018/10/16 start*/
 	ret = himax_gpio_power_config(pdata);
-	if ( ret != 0){
-		E("%s:gpio config failed\n",__func__);
+	if (ret != 0) {
+		err = ret;
+		E("%s:gpio config failed\n", __func__);
 		goto err_gpio_config_failed;
 	}
 /* Huaqin modify for power time long by zhangxiude at 2018/10/16 end*/
@@ -2489,6 +2493,7 @@ int himax_chip_common_init(void)
 		atomic_set(&(ts->lcm_ibb_power), 0);
 		ret = nvt_lcm_bias_power_init(ts);
 		if (ret) {
+			err = ret;
 			E("power resource init error!\n");
 			goto err_power_resource_init_fail;
 		}
@@ -2502,6 +2507,7 @@ int himax_chip_common_init(void)
 		ret = pdata->power(1);
 
 		if (ret < 0) {
+			err = ret;
 			E("%s: power on failed\n", __func__);
 			goto err_power_failed;
 		}
@@ -2522,14 +2528,16 @@ int himax_chip_common_init(void)
 		}
 	}
 
-	if(i == g_hx_ic_dt_num) {
-			E("%s: chip detect failed!\n", __func__);
-			goto error_ic_detect_failed;
-		}
+	if (i == g_hx_ic_dt_num) {
+		err = -ENODEV;
+		E("%s: chip detect failed!\n", __func__);
+		goto error_ic_detect_failed;
+	}
 found_hx_chip:	
 	if (g_core_fp.fp_chip_init != NULL) {
 		g_core_fp.fp_chip_init();
 	} else {
+		err = -ENODEV;
 		E("%s: function point of chip_init is NULL!\n", __func__);
 		goto error_ic_detect_failed;
 	}
@@ -2569,6 +2577,7 @@ FW_force_upgrade:
 
 	/*Himax Power On and Load Config*/
 	if (himax_loadSensorConfig(pdata)) {
+		err = -EIO;
 		E("%s: Load Sesnsor configuration failed, unload driver.\n", __func__);
 		goto err_detect_failed;
 	}
@@ -2606,10 +2615,11 @@ FW_force_upgrade:
 	ret = himax_input_register(ts);
 
 	if (ret) {
-		E("%s: Unable to register %s input device\n",
-		  __func__, ts->input_dev->name);
+		err = ret;
+		E("%s: Unable to register input device: %d\n", __func__, ret);
 		goto err_input_register_device_failed;
 	}
+	input_registered = true;
 
 #ifdef CONFIG_FB
 	ts->himax_att_wq = create_singlethread_workqueue("HMX_ATT_reuqest");
@@ -2655,6 +2665,7 @@ FW_force_upgrade:
 	}
 
 	if (himax_common_proc_init()) {
+		err = -ENOMEM;
 		E(" %s: himax_common proc_init failed!\n", __func__);
 		goto err_creat_proc_file_failed;
 	}
@@ -2698,7 +2709,10 @@ err_report_data_init_failed:
 err_get_intr_bit_failed:
 #endif
 err_input_register_device_failed:
-	input_free_device(ts->input_dev);
+	if (input_registered)
+		input_unregister_device(ts->input_dev);
+	else if (ts->input_dev)
+		input_free_device(ts->input_dev);
 err_detect_failed:
 #ifdef HX_AUTO_UPDATE_FW
 	if (g_auto_update_flag) {
@@ -2736,9 +2750,12 @@ err_alloc_touch_data_failed:
 err_dt_ic_data_fail:
 	kfree(pdata);
 err_dt_platform_data_fail:
+	i2c_set_clientdata(ts->client, NULL);
+	private_ts = NULL;
+	mutex_destroy(&ts->rw_lock);
 	kfree(ts);
 	probe_fail_flag = 1;
-	return err;
+	return err < 0 ? err : (ret < 0 ? ret : -EIO);
 }
 
 void himax_chip_common_deinit(void)
@@ -2766,7 +2783,7 @@ void himax_chip_common_deinit(void)
 	cancel_delayed_work_sync(&ts->work_att);
 	destroy_workqueue(ts->himax_att_wq);
 #endif
-	input_free_device(ts->input_dev);
+	input_unregister_device(ts->input_dev);
 #ifdef HX_ZERO_FLASH
 	cancel_delayed_work_sync(&ts->work_0f_update);
 	destroy_workqueue(ts->himax_0f_update_wq);
@@ -2789,6 +2806,9 @@ void himax_chip_common_deinit(void)
 	kfree(hx_touch_data);
 	kfree(ic_data);
 	kfree(ts->pdata);
+	i2c_set_clientdata(ts->client, NULL);
+	private_ts = NULL;
+	mutex_destroy(&ts->rw_lock);
 	kfree(ts);
 	probe_fail_flag = 0;
 
