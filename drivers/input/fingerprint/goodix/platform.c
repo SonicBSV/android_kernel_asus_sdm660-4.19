@@ -22,53 +22,70 @@
 
 int gf_parse_dts(struct gf_dev *gf_dev)
 {
-	int rc = 0;
+	int rc;
 	struct device *dev = &gf_dev->spi->dev;
 	struct device_node *np = dev->of_node;
 
 	gf_dev->vdd_gpio = of_get_named_gpio(np, "goodix,gpio_vdd", 0);
 	if (gf_dev->vdd_gpio < 0) {
-		pr_err("falied to get vdd gpio!\n");
+		pr_err("failed to get vdd gpio!\n");
 		return gf_dev->vdd_gpio;
 	}
-	rc = devm_gpio_request(dev, gf_dev->vdd_gpio, "goodix_vdd");
+	rc = gpio_request(gf_dev->vdd_gpio, "goodix_vdd");
 	if (rc) {
 		pr_err("failed to request vdd gpio, rc = %d\n", rc);
-		goto err_vdd;
+		gf_dev->vdd_gpio = -EINVAL;
+		return rc;
 	}
-	gpio_direction_output(gf_dev->vdd_gpio, 1);
+	rc = gpio_direction_output(gf_dev->vdd_gpio, 1);
+	if (rc)
+		goto err_vdd;
 
 	gf_dev->reset_gpio = of_get_named_gpio(np, "goodix,reset_gpio", 0);
 	if (gf_dev->reset_gpio < 0) {
-		pr_err("falied to get reset gpio!\n");
-		return gf_dev->reset_gpio;
+		pr_err("failed to get reset gpio!\n");
+		rc = gf_dev->reset_gpio;
+		goto err_vdd;
 	}
 
-	rc = devm_gpio_request(dev, gf_dev->reset_gpio, "goodix_reset");
+	rc = gpio_request(gf_dev->reset_gpio, "goodix_reset");
 	if (rc) {
 		pr_err("failed to request reset gpio, rc = %d\n", rc);
-		goto err_reset;
+		gf_dev->reset_gpio = -EINVAL;
+		goto err_vdd;
 	}
-	gpio_direction_output(gf_dev->reset_gpio, 1);
+	rc = gpio_direction_output(gf_dev->reset_gpio, 1);
+	if (rc)
+		goto err_reset;
 
 	gf_dev->irq_gpio = of_get_named_gpio(np, "goodix,irq_gpio", 0);
 	if (gf_dev->irq_gpio < 0) {
-		pr_err("falied to get irq gpio!\n");
-		return gf_dev->irq_gpio;
+		pr_err("failed to get irq gpio!\n");
+		rc = gf_dev->irq_gpio;
+		goto err_reset;
 	}
 
-	rc = devm_gpio_request(dev, gf_dev->irq_gpio, "goodix_irq");
+	rc = gpio_request(gf_dev->irq_gpio, "goodix_irq");
 	if (rc) {
 		pr_err("failed to request irq gpio, rc = %d\n", rc);
-		goto err_irq;
+		gf_dev->irq_gpio = -EINVAL;
+		goto err_reset;
 	}
-	gpio_direction_input(gf_dev->irq_gpio);
+	rc = gpio_direction_input(gf_dev->irq_gpio);
+	if (rc)
+		goto err_irq;
+
+	return 0;
 
 err_irq:
-	devm_gpio_free(dev, gf_dev->reset_gpio);
+	gpio_free(gf_dev->irq_gpio);
+	gf_dev->irq_gpio = -EINVAL;
 err_reset:
-	devm_gpio_free(dev, gf_dev->vdd_gpio);
+	gpio_free(gf_dev->reset_gpio);
+	gf_dev->reset_gpio = -EINVAL;
 err_vdd:
+	gpio_free(gf_dev->vdd_gpio);
+	gf_dev->vdd_gpio = -EINVAL;
 	return rc;
 }
 
@@ -78,11 +95,18 @@ void gf_cleanup(struct gf_dev *gf_dev)
 
 	if (gpio_is_valid(gf_dev->irq_gpio)) {
 		gpio_free(gf_dev->irq_gpio);
+		gf_dev->irq_gpio = -EINVAL;
 		pr_info("remove irq_gpio success\n");
 	}
 	if (gpio_is_valid(gf_dev->reset_gpio)) {
 		gpio_free(gf_dev->reset_gpio);
+		gf_dev->reset_gpio = -EINVAL;
 		pr_info("remove reset_gpio success\n");
+	}
+	if (gpio_is_valid(gf_dev->vdd_gpio)) {
+		gpio_free(gf_dev->vdd_gpio);
+		gf_dev->vdd_gpio = -EINVAL;
+		pr_info("remove vdd_gpio success\n");
 	}
 }
 

@@ -351,10 +351,15 @@ static int irq_setup(struct gf_dev *gf_dev)
 
 static void irq_cleanup(struct gf_dev *gf_dev)
 {
+	if (gf_dev->irq < 0)
+		return;
+
+	if (gf_dev->irq_enabled)
+		disable_irq(gf_dev->irq);
 	gf_dev->irq_enabled = 0;
-	disable_irq(gf_dev->irq);
 	disable_irq_wake(gf_dev->irq);
 	free_irq(gf_dev->irq, gf_dev);
+	gf_dev->irq = -EINVAL;
 }
 
 static void gf_kernel_key_input(struct gf_dev *gf_dev, struct gf_key *gf_key)
@@ -571,8 +576,11 @@ static int gf_open(struct inode *inode, struct file *filp)
 
 	return status;
 err_irq:
-	gf_cleanup(gf_dev);
 err_parse_dt:
+	gf_cleanup(gf_dev);
+	gf_dev->users--;
+	filp->private_data = NULL;
+	mutex_unlock(&device_list_lock);
 	return status;
 }
 
@@ -706,6 +714,9 @@ static int gf_probe(struct platform_device *pdev)
 	gf_dev->irq_gpio = -EINVAL;
 	gf_dev->reset_gpio = -EINVAL;
 	gf_dev->vdd_gpio = -EINVAL;
+	gf_dev->irq = -EINVAL;
+	gf_dev->irq_enabled = 0;
+	gf_dev->users = 0;
 	gf_dev->device_available = 0;
 	gf_dev->fb_black = 0;
 
@@ -807,9 +818,10 @@ static int gf_remove(struct platform_device *pdev)
 
 	wakeup_source_unregister(fp_wakelock);
 	fb_unregister_client(&gf_dev->notifier);
-	if (gf_dev->input)
+	if (gf_dev->input) {
 		input_unregister_device(gf_dev->input);
-	input_free_device(gf_dev->input);
+		gf_dev->input = NULL;
+	}
 
 	/* prevent new opens */
 	mutex_lock(&device_list_lock);
