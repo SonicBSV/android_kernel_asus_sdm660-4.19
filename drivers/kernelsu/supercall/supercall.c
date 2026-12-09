@@ -5,6 +5,7 @@
 #include <linux/fs.h>
 #include <linux/kprobes.h>
 #include <linux/pid.h>
+#include <linux/seccomp.h>
 #include <linux/slab.h>
 #include <linux/syscalls.h>
 #include <linux/task_work.h>
@@ -18,6 +19,18 @@
 #include "klog.h" // IWYU pragma: keep
 
 #define KSU_DRIVER_PERMISSION_SU_SESSION (1UL << 0)
+
+/*
+ * Kernels with a seccomp action cache can allow ksud's driver-install syscall
+ * when the manager UID is entered. Older kernels (including 4.19) have no such
+ * cache; keep the manager fd across exec so ksud can claim it from /proc/self/fd
+ * instead of issuing a syscall blocked by the inherited Android seccomp filter.
+ */
+#ifdef SECCOMP_ARCH_NATIVE_NR
+#define KSU_MANAGER_DRIVER_FD_FLAGS O_CLOEXEC
+#else
+#define KSU_MANAGER_DRIVER_FD_FLAGS 0
+#endif
 
 struct ksu_driver_context {
     unsigned long permissions;
@@ -83,7 +96,7 @@ static int ksu_install_fd_with_permissions(unsigned int fd_flags, unsigned long 
 
 int ksu_install_fd(void)
 {
-    return ksu_install_fd_with_permissions(O_CLOEXEC, 0);
+    return ksu_install_fd_with_permissions(KSU_MANAGER_DRIVER_FD_FLAGS, 0);
 }
 
 int ksu_install_su_fd(void)
