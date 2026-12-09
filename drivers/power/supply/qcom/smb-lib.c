@@ -4909,8 +4909,12 @@ static void smblib_uusb_otg_work(struct work_struct *work)
 	if (rc >= 0)
 		usb_present = !!pval.intval;
 
-	otg = !usb_present &&
-	      !!(stat & (U_USB_GND_NOVBUS_BIT | U_USB_GND_BIT));
+	/*
+	 * On Micro-USB, the ID pin determines the host role. Do not let
+	 * USBIN presence mask a grounded ID: powered OTG accessories can
+	 * make both signals active at the same time.
+	 */
+	otg = !!(stat & (U_USB_GND_NOVBUS_BIT | U_USB_GND_BIT));
 
 	if (otg) {
 		extcon_set_state_sync(chg->extcon, EXTCON_USB, false);
