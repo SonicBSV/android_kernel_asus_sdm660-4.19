@@ -28,7 +28,7 @@
 #include <linux/syscalls.h>
 #include <linux/sysctl.h>
 
-#ifdef CONFIG_KSU
+#if defined(CONFIG_KSU) && defined(CONFIG_SECCOMP_FILTER)
 /* KernelSU's legacy 4.19 bridge permits only its manager's fd-install call. */
 extern bool ksu_seccomp_allow_install(const struct seccomp_data *sd);
 #endif
@@ -792,6 +792,9 @@ int __secure_computing(const struct seccomp_data *sd)
 {
 	int mode = current->seccomp.mode;
 	int this_syscall;
+#if defined(CONFIG_KSU) && defined(CONFIG_SECCOMP_FILTER)
+	struct seccomp_data ksu_sd;
+#endif
 
 	if (IS_ENABLED(CONFIG_CHECKPOINT_RESTORE) &&
 	    unlikely(current->ptrace & PT_SUSPEND_SECCOMP))
@@ -805,14 +808,17 @@ int __secure_computing(const struct seccomp_data *sd)
 		__secure_computing_strict(this_syscall);  /* may call do_exit */
 		return 0;
 	case SECCOMP_MODE_FILTER:
-#ifdef CONFIG_KSU
+#if defined(CONFIG_KSU) && defined(CONFIG_SECCOMP_FILTER)
 		/*
-		 * Legacy Android 4.19 has no seccomp action cache for KernelSU to
-		 * update. Permit only the signed Manager's magic reboot handshake
-		 * so KernelSU can install its driver fd; all other syscalls still
-		 * pass through the installed seccomp filters unchanged.
+		 * ARM64 4.19 calls secure_computing(NULL). Materialize the syscall
+		 * data here so the narrow KernelSU manager handshake can be checked.
+		 * All other syscalls still pass through the installed filters.
 		 */
-		if (sd && ksu_seccomp_allow_install(sd))
+		if (!sd) {
+			populate_seccomp_data(&ksu_sd);
+			sd = &ksu_sd;
+		}
+		if (ksu_seccomp_allow_install(sd))
 			return 0;
 #endif
 		return __seccomp_filter(this_syscall, sd, false);
