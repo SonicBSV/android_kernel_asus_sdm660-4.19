@@ -113,9 +113,11 @@ CONFIG_COMPAT=y
 CONFIG_COMPAT_VDSO=y
 CONFIG_ARCH_MMAP_RND_COMPAT_BITS=16
 
-# ───── Clang LTO / CFI / SCS ─────
-CONFIG_LTO_CLANG=y
-CONFIG_SHADOW_CALL_STACK=y
+# ───── Conservative Clang compatibility profile ─────
+CONFIG_LTO_NONE=y
+# CONFIG_LTO_CLANG is not set
+# CONFIG_THINLTO is not set
+# CONFIG_SHADOW_CALL_STACK is not set
 CONFIG_PANIC_ON_REFCOUNT_ERROR=y
 
 # ═══════════════════════════════════════════════════════════════════
