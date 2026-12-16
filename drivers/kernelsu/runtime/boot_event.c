@@ -15,6 +15,8 @@
 bool ksu_module_mounted __read_mostly = false;
 bool ksu_boot_completed __read_mostly = false;
 
+extern void ksu_avc_spoof_late_init(void);
+
 void on_post_fs_data(void)
 {
     static bool done = false;
@@ -28,14 +30,6 @@ void on_post_fs_data(void)
     pr_info("on_post_fs_data!\n");
 
     ksu_load_allow_list();
-    /*
-     * Built-in KernelSU does not get the late-load initialization path, which
-     * performs the initial manager scan. Identify the signed Manager now that
-     * /data is mounted, before its app process is launched, so setresuid can
-     * install the inherited driver fd even when the packages.list watcher has
-     * not observed a package update during this boot.
-     */
-    track_throne(false);
     ksu_observer_init();
     // Sanity check for safe mode only needs early-boot input samples.
     ksu_stop_input_hook_runtime();
@@ -79,4 +73,5 @@ void on_boot_completed(void)
     pr_info("on_boot_completed!\n");
     track_throne(true);
     ksu_selinux_hide_drop_backup_if_unused();
+    ksu_avc_spoof_late_init();
 }
