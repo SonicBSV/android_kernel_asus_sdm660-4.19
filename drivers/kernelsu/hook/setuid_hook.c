@@ -11,6 +11,11 @@
 #include <linux/types.h>
 #include <linux/uaccess.h>
 #include <linux/uidgid.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#include <linux/workqueue.h>
+extern struct work_struct susfs_extra_works;
+#endif
 
 #include "policy/allowlist.h"
 #include "hook/setuid_hook.h"
@@ -20,6 +25,14 @@
 #include "supercall/supercall.h"
 #include "hook/tp_marker.h"
 #include "feature/kernel_umount.h"
+
+#ifdef CONFIG_KSU_SUSFS
+static inline void ksu_handle_extra_susfs_work(void)
+{
+    if (!work_pending(&susfs_extra_works))
+        schedule_work(&susfs_extra_works);
+}
+#endif
 
 int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
 {
@@ -50,8 +63,16 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
         ksu_clear_task_tracepoint_flag_if_needed(current);
     }
 
+#ifdef CONFIG_KSU_SUSFS
+    if (is_appuid(new_uid) && ksu_uid_should_umount(new_uid)) {
+        ksu_handle_umount(old_uid, new_uid);
+        ksu_handle_extra_susfs_work();
+        susfs_set_current_proc_umounted();
+    }
+#else
     // Handle kernel umount
     ksu_handle_umount(old_uid, new_uid);
+#endif
 
     return 0;
 }
